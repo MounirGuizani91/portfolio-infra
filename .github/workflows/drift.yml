@@ -1,0 +1,42 @@
+# Chaque nuit : vérifie que le registre partagé et la prod correspondent au code.
+# Échoue (et GitHub t'envoie un e-mail) si quelqu'un a modifié AWS à la main.
+name: drift
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TF_VERSION: "1.13.0"
+  TG_VERSION: "1.2.0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  drift:
+    name: Dérive ${{ matrix.stack }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [live/shared, live/prod]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          require-role: "true"
+          aws-region: ${{ vars.AWS_REGION }}
+      # Code retour 2 = des différences existent : le job échoue
+      - name: Détection de dérive
+        working-directory: ${{ matrix.stack }}
+        run: terragrunt run --all --non-interactive -- plan -detailed-exitcode -lock=false

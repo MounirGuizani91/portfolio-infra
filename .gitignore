@@ -1,0 +1,20 @@
+# Terraform / Terragrunt
+.terraform/
+.terragrunt-cache/
+*.tfstate
+*.tfstate.*
+*.tfplan
+plan.txt
+crash.log
+.terraform.lock.hcl
+
+# Valeurs personnelles du bootstrap
+bootstrap/terraform.tfvars
+
+# Fichiers générés par Terragrunt
+backend.tf
+provider.tf
+
+# IDE
+.idea/
+.vscode/
