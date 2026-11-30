@@ -1,0 +1,10 @@
+# Copie ce fichier en terraform.tfvars et remplis tes valeurs
+github_owner     = "ton-pseudo-github"
+github_owner_id  = 123456789 # https://api.github.com/users/ton-pseudo-github, champ "id"
+github_repo_ids = { # https://api.github.com/repos/ton-pseudo-github/<repo>, champ "id"
+  infra = 111111111
+  api   = 222222222
+  web   = 333333333
+}
+alert_email      = "ton-email@example.com"
+budget_limit_usd = 5

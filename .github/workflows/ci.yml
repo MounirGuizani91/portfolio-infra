@@ -1,0 +1,85 @@
+# CI : sur chaque pull request. Vérifie, scanne et affiche le plan. Ne déploie rien.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write   # jeton OIDC pour AWS
+  contents: read
+
+env:
+  TF_VERSION: "1.13.0"   # mets à jour avec la dernière version stable
+  TG_VERSION: "1.2.0"    # idem pour Terragrunt (syntaxe "run --all", "hcl fmt")
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail : une commande en échec dans un pipe fait échouer l'étape
+
+jobs:
+  checks:
+    name: Format, lint, sécurité
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+
+      - name: Format Terraform
+        run: terraform fmt -check -recursive
+
+      - name: Format Terragrunt
+        run: terragrunt hcl fmt --check
+
+      - uses: terraform-linters/setup-tflint@v4
+
+      - name: Lint (tflint)
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: Sécurité (checkov)
+        run: |
+          pipx install checkov
+          checkov -d modules -d bootstrap --framework terraform --quiet --compact --soft-fail
+
+  plan:
+    name: Plan ${{ matrix.stack }}
+    needs: checks
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [live/shared, live/dev, live/prod]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          require-role: "true"
+          aws-region: ${{ env.AWS_REGION }}
+
+      # -lock=false : un plan de PR ne doit jamais bloquer un déploiement en cours
+      - name: Plan
+        working-directory: ${{ matrix.stack }}
+        run: |
+          set +e
+          terragrunt run --all --non-interactive -- plan -no-color -lock=false > plan.txt 2>&1
+          status=$?
+          set -e
+          cat plan.txt
+          {
+            echo "## Plan \`${{ matrix.stack }}\`"
+            echo '```'
+            tail -c 60000 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

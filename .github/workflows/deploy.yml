@@ -1,0 +1,84 @@
+# CD : sur main. shared -> dev -> (ta validation) -> prod
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "live/**"
+      - "modules/**"
+      - "root.hcl"
+      - ".github/workflows/deploy.yml"
+      - ".github/actions/setup/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-deploy
+  cancel-in-progress: false   # jamais deux apply en même temps
+
+env:
+  TF_VERSION: "1.13.0"
+  TG_VERSION: "1.2.0"
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  shared:
+    name: Apply live/shared
+    runs-on: ubuntu-24.04
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          require-role: "true"
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Apply
+        working-directory: live/shared
+        run: terragrunt run --all --non-interactive -- apply -auto-approve
+
+  dev:
+    name: Apply live/dev
+    needs: shared
+    runs-on: ubuntu-24.04
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          require-role: "true"
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Apply
+        working-directory: live/dev
+        run: terragrunt run --all --non-interactive -- apply -auto-approve
+
+  prod:
+    name: Apply live/prod
+    needs: dev
+    runs-on: ubuntu-24.04
+    environment: prod   # <- validation manuelle configurée dans GitHub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          require-role: "true"
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Apply
+        working-directory: live/prod
+        run: terragrunt run --all --non-interactive -- apply -auto-approve

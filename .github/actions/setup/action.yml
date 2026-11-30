@@ -1,0 +1,56 @@
+# Installe Terraform et Terragrunt (versions figées), puis se connecte à AWS
+# par OIDC si un rôle est fourni. Utilisé par tous les workflows du repo.
+name: setup
+description: Terraform + Terragrunt + identifiants AWS (OIDC)
+
+inputs:
+  terraform-version:
+    description: Version de Terraform
+    required: true
+  terragrunt-version:
+    description: Version de Terragrunt
+    required: true
+  role-to-assume:
+    description: ARN du rôle IAM à endosser (vide = pas de connexion AWS)
+    required: false
+    default: ""
+  require-role:
+    description: "true = échoue clairement si aucun rôle n'est fourni (bootstrap pas encore fait)"
+    required: false
+    default: "false"
+  aws-region:
+    description: Région AWS
+    required: false
+    default: eu-west-3
+
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - name: Installer Terragrunt
+      shell: bash
+      env:
+        TG_VERSION: ${{ inputs.terragrunt-version }}
+      run: |
+        curl -fsSL -o /tmp/terragrunt \
+          "https://github.com/gruntwork-io/terragrunt/releases/download/v${TG_VERSION}/terragrunt_linux_amd64"
+        sudo install -m 0755 /tmp/terragrunt /usr/local/bin/terragrunt
+        terragrunt --version
+
+    - name: Vérifier la configuration AWS
+      if: inputs.role-to-assume == '' && inputs.require-role == 'true'
+      shell: bash
+      run: |
+        echo "::error::La variable AWS_ROLE_ARN n'est pas définie dans les réglages du repo."
+        echo "::error::Lance d'abord le bootstrap (README, étape 1), puis renseigne AWS_ROLE_ARN et AWS_REGION (étape 3)."
+        exit 1
+
+    - if: inputs.role-to-assume != ''
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ inputs.role-to-assume }}
+        aws-region: ${{ inputs.aws-region }}
