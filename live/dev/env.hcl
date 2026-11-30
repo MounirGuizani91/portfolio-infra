@@ -8,5 +8,5 @@ locals {
   # Domaine perso gratuit (is-a.dev). attach_domain = true seulement une fois
   # le certificat ACM validé (voir modules/static-site/acm.tf).
   domain_name   = "dev.mounirguizani.is-a.dev"
-  attach_domain = false
+  attach_domain = true
 }
